@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:loki_llm/core/widgets/prism_icon.dart';
 import 'package:loki_llm/features/chat/presentation/widgets/message_bubble.dart';
 
 // Minimal valid 1x1 red PNG, used so Image.file has real bytes to decode.
@@ -132,7 +134,10 @@ void main() {
       await tester.pump();
     });
 
-    expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+    expect(
+      _glyph(PrismGlyph.brokenImage),
+      findsOneWidget,
+    );
   });
 
   testWidgets('assistant bubble renders markdown instead of raw markers',
@@ -173,6 +178,40 @@ void main() {
     expect(find.textContaining('stars', findRichText: true), findsOneWidget);
   });
 
+  // A fence right under a text line is drawn inline by gpt_markdown. Under
+  // the old IntrinsicWidth wrapper its code block threw a RenderFlex error,
+  // which broke the chat list and showed the red `_elements.contains` screen.
+  for (final reply in [
+    'Run this:\n```',
+    'Run this:\n```bash\nnpm i',
+    'Run this:\n```bash\nnpm i\n```',
+    '1. Install:\n\n   ```bash\n   npm i',
+  ]) {
+    testWidgets('code fence under a text line lays out: ${jsonEncode(reply)}',
+        (tester) async {
+      for (final isStreaming in [true, false]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                children: [
+                  MessageBubble(
+                    content: reply,
+                    isUser: false,
+                    isStreaming: isStreaming,
+                    onCopy: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
+
   testWidgets('read-aloud shows pause while speaking and play while paused',
       (tester) async {
     Widget bubble({required bool speaking, required bool paused}) {
@@ -192,12 +231,20 @@ void main() {
     }
 
     await tester.pumpWidget(bubble(speaking: true, paused: false));
-    expect(find.byIcon(Icons.pause_circle_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.stop_circle_outlined), findsOneWidget);
+    expect(
+        _glyph(PrismGlyph.pause),
+        findsOneWidget);
+    expect(
+        _glyph(PrismGlyph.stop),
+        findsOneWidget);
 
     await tester.pumpWidget(bubble(speaking: false, paused: true));
-    expect(find.byIcon(Icons.play_circle_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.stop_circle_outlined), findsOneWidget);
+    expect(
+        _glyph(PrismGlyph.play),
+        findsOneWidget);
+    expect(
+        _glyph(PrismGlyph.stop),
+        findsOneWidget);
   });
 
   test('reply stats label uses model-call speed and the whole wait', () {
@@ -227,3 +274,6 @@ void main() {
     );
   });
 }
+
+Finder _glyph(PrismGlyph glyph) => find.byWidgetPredicate(
+    (widget) => widget is PrismIcon && widget.glyph == glyph);
