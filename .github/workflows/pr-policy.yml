@@ -3,8 +3,12 @@ name: PR Policy
 # Required status checks for PRs into develop (see CLAUDE.md: every piece of
 # implementation work must be tracked by an issue, and CONTRIBUTING.md's PR
 # checklist: a milestone must be set so it can be copied onto the issue(s)
-# this PR closes). Release PRs (develop -> main) aren't tied to a single
-# issue, so they're exempted below.
+# this PR closes).
+#
+# Exempt (not tied to a single issue/milestone):
+# - Release PRs: develop -> main (base != develop, so the job if skips)
+# - Merge-back: main -> develop (base is develop, so we also skip when head
+#   is main — matches docs/RELEASE_PROCESS.md §2a)
 on:
   pull_request:
     types:
@@ -18,7 +22,9 @@ jobs:
   require-linked-issue:
     name: Require linked issue
     runs-on: ubuntu-latest
-    if: github.event.pull_request.base.ref == 'develop'
+    if: >-
+      github.event.pull_request.base.ref == 'develop' &&
+      github.event.pull_request.head.ref != 'main'
     steps:
       - name: Check for a linked issue
         uses: actions/github-script@v7
@@ -57,7 +63,9 @@ jobs:
   require-milestone:
     name: Require milestone
     runs-on: ubuntu-latest
-    if: github.event.pull_request.base.ref == 'develop'
+    if: >-
+      github.event.pull_request.base.ref == 'develop' &&
+      github.event.pull_request.head.ref != 'main'
     steps:
       - name: Check for a milestone
         uses: actions/github-script@v7
