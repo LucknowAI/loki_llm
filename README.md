@@ -22,10 +22,18 @@ prompts, conversations, and documents never leave the device.
 - **Streaming chat** — true token-by-token output with a **Stop** button, and
   per-model prompt templates (Gemma / Phi / Llama) so each model is prompted the
   way it was trained.
+- **Read-aloud** — speak assistant replies with pause, resume, and a speed saved
+  in Settings.
+- **System prompts** — save prompt presets and start a chat from one, or copy one
+  into the chat’s system prompt.
+- **Per-model generation settings** — temperature, reply length, and sampling
+  apply on the next reply; threads, context size, and batch size apply the next
+  time that model is loaded.
 - **Document Q&A (RAG)** — import PDF / DOCX / TXT; BGE-small embeddings +
   ObjectBox HNSW retrieval, toggleable per conversation.
 - **Tool-calling agent** — an optional per-conversation mode where the model can
-  call tools (calculator, date/time, document search) in a bounded loop.
+  call tools (calculator, date/time, document search, model info) in a bounded
+  loop.
 - **Rolling memory** — long conversations are summarized beyond the recent window
   so the model keeps earlier context.
 - **Diagnostics** — in-app logs and an optional (off-by-default) Model I/O trace
@@ -94,12 +102,14 @@ Feature-first layout under `lib/`:
 | Area | Path | Purpose |
 |------|------|---------|
 | Core engine | `lib/core/engine/` | `InferenceBackend`, chat templates, backend selection |
-| Providers | `lib/core/providers/` | Riverpod providers (inference, download, embeddings, ObjectBox) |
+| Providers | `lib/core/providers/` | Riverpod providers (inference, download, embeddings, ObjectBox, TTS) |
+| TTS | `lib/core/services/` + `lib/core/platform/` | `TtsService`, `FlutterTtsService`, `NoOpTtsService` |
 | Logging | `lib/core/logging/` | App logs + optional Model I/O trace |
 | Models | `lib/features/models/` | Catalog, downloads, load/unload |
-| Chat | `lib/features/chat/` | Conversations, streaming, prompt building, memory |
+| Chat | `lib/features/chat/` | Conversations, streaming, prompt building, memory, read-aloud |
 | Agent | `lib/features/agent/` | Tools, registry, bounded agent loop |
 | Documents | `lib/features/documents/` | Ingestion, chunking, embeddings, retrieval |
+| Settings | `lib/features/settings/` | RAG/TTS sliders, per-model generation settings |
 
 - Deep dive: [docs/PROJECT.md](docs/PROJECT.md)
 - Agent design: [docs/agent-harness-architecture.md](docs/agent-harness-architecture.md)

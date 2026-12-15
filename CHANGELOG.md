@@ -6,18 +6,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-15
+
 ### Added
 
-- Read-aloud can pause, resume, and use a speed saved in Settings ([#10](https://github.com/LucknowAI/loki_llm/issues/10))
-- Per-model generation settings. Temperature, reply length, top-k, top-p, and repeat penalty apply on the next reply. Threads, context size, and batch size apply the next time that model is loaded ([#110](https://github.com/LucknowAI/loki_llm/issues/110))
-- Saved system prompts. A chat can start from one or copy one into its system prompt ([#9](https://github.com/LucknowAI/loki_llm/issues/9))
-- LFM3 1.7B added to the model catalog for text chat, with thinking off and agent tools disabled. Bumped the vendored `llama.cpp` submodule to upstream build b11960 (`8642541b2`), which adds the `lfm3` architecture ([#95](https://github.com/LucknowAI/loki_llm/issues/95))
-- Finished replies show the model speed and how long the turn took, on the same row as copy and read-aloud ([#99](https://github.com/LucknowAI/loki_llm/issues/99))
-- Agent tool: `model_info` — reports the loaded model, backend, context size, agent capability, and per-chat RAG flag ([#16](https://github.com/LucknowAI/loxi_llm/issues/16))
+- Read-aloud can pause, resume, and use a speed saved in Settings ([#10](https://github.com/LucknowAI/loki_llm/issues/10), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Per-model generation settings. Temperature, reply length, top-k, top-p, and repeat penalty apply on the next reply. Threads, context size, and batch size apply the next time that model is loaded ([#110](https://github.com/LucknowAI/loki_llm/issues/110), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Saved system prompts. A chat can start from one or copy one into its system prompt ([#9](https://github.com/LucknowAI/loki_llm/issues/9), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- LFM3 1.7B added to the model catalog for text chat, with thinking off and agent tools disabled. Bumped the vendored `llama.cpp` submodule to upstream build b11960 (`8642541b2`), which adds the `lfm3` architecture ([#95](https://github.com/LucknowAI/loki_llm/issues/95), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Finished replies show the model speed and how long the turn took, on the same row as copy and read-aloud ([#99](https://github.com/LucknowAI/loki_llm/issues/99), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Agent tool: `model_info` — reports the loaded model, backend, context size, agent capability, and per-chat RAG flag ([#16](https://github.com/LucknowAI/loxi_llm/issues/16), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
 
 ### Changed
 
-- New light interface, Prism Relay. Plus Jakarta Sans, Lucide icons, a floating three-tab dock, soft page transitions that respect reduced motion, and haptic feedback on key actions.
+- New light interface, Prism Relay. Plus Jakarta Sans, Lucide icons, a floating three-tab dock, soft page transitions that respect reduced motion, and haptic feedback on key actions. (thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
 - One welcome page with a single Get started action.
 - Models, Chat and Documents open with the same 200 dp hero tile. On Models it follows the chosen model through download, load, ready and errors, says why a load failed, and has Start a chat and Unload. A full-screen page shows while a model loads.
 - A new chat opens on your saved prompts as a 2×3 grid, with Explain, Summarize, Refine and Translate as chips above the composer. More opens the System Prompt dialog. The system prompt button sits in the title bar and shows a dot when a prompt is set.
@@ -29,19 +31,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - A reply with a code block right under a line of text no longer breaks the chat with a red error screen. Message bubbles fit their content without measuring the markdown at unlimited width, so copy and read-aloud now sit right after the speed and time
-- The chat list names the model that answered and when the chat was updated, instead of "No model" on a plain row ([#103](https://github.com/LucknowAI/loki_llm/issues/103))
-- Streaming replies no longer blur at the bottom of the bubble; new text fades in from left to right ([#97](https://github.com/LucknowAI/loki_llm/issues/97))
-- A chat no longer stays locked with a Stop button after a generation timeout or error; the conversation stays usable and a message explains what happened ([#106](https://github.com/LucknowAI/loki_llm/issues/106))
-- The "model loaded" snackbar no longer stays on screen until dismissed ([#101](https://github.com/LucknowAI/loki_llm/issues/101))
-- Chat reaches the first token faster on Android. The engine uses the ARM CPU instructions the phone supports, and a follow-up turn reuses the part of the conversation it already read ([#108](https://github.com/LucknowAI/loki_llm/issues/108))
-- Stopping a download no longer marks the model as a failed download. A download cut off by closing the app, or one that failed, shows as available again on the next launch, and downloading again resumes from the partial file ([#115](https://github.com/LucknowAI/loki_llm/issues/115))
-- RAG answers use the added documents again. Embedding no longer fails on every chunk, it waits for the embedding model to load, chunks are read in full instead of cut at 64 tokens, and a failed import no longer leaves a document without vectors ([#114](https://github.com/LucknowAI/loki_llm/issues/114))
-- Picking an image, document, or model file no longer restarts the app on Android when a model is loaded. A short foreground service keeps the app alive while the system picker is open ([#117](https://github.com/LucknowAI/loki_llm/issues/117))
-- Download progress and speed update four times a second instead of on every network chunk, so the Models screen no longer saves and rebuilds constantly during a download ([#116](https://github.com/LucknowAI/loki_llm/issues/116))
+- The chat list names the model that answered and when the chat was updated, instead of "No model" on a plain row ([#103](https://github.com/LucknowAI/loki_llm/issues/103), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Streaming replies no longer blur at the bottom of the bubble; new text fades in from left to right ([#97](https://github.com/LucknowAI/loki_llm/issues/97), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- A chat no longer stays locked with a Stop button after a generation timeout or error; the conversation stays usable and a message explains what happened ([#106](https://github.com/LucknowAI/loki_llm/issues/106), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- The "model loaded" snackbar no longer stays on screen until dismissed ([#101](https://github.com/LucknowAI/loki_llm/issues/101), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Chat reaches the first token faster on Android. The engine uses the ARM CPU instructions the phone supports, and a follow-up turn reuses the part of the conversation it already read ([#108](https://github.com/LucknowAI/loki_llm/issues/108), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Stopping a download no longer marks the model as a failed download. A download cut off by closing the app, or one that failed, shows as available again on the next launch, and downloading again resumes from the partial file ([#115](https://github.com/LucknowAI/loki_llm/issues/115), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- RAG answers use the added documents again. Embedding no longer fails on every chunk, it waits for the embedding model to load, chunks are read in full instead of cut at 64 tokens, and a failed import no longer leaves a document without vectors ([#114](https://github.com/LucknowAI/loki_llm/issues/114), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Picking an image, document, or model file no longer restarts the app on Android when a model is loaded. A short foreground service keeps the app alive while the system picker is open ([#117](https://github.com/LucknowAI/loki_llm/issues/117), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
+- Download progress and speed update four times a second instead of on every network chunk, so the Models screen no longer saves and rebuilds constantly during a download ([#116](https://github.com/LucknowAI/loki_llm/issues/116), thanks [@ItsPriyamSri](https://github.com/ItsPriyamSri))
 - The log viewer's "All" filter clears the level filter again
 - At large text the dock labels no longer wrap and the hero buttons no longer cut off
 - The + sheet in a chat covers the dock, and the shortcut chips hide while the keyboard is open
 - Delete confirmations say what will be removed, and the delete button is red
+
+### Contributors
+
+Thanks to our external contributor for this release: [@ItsPriyamSri](https://github.com/ItsPriyamSri)
 
 ## [1.2.0] — 2026-09-16
 
