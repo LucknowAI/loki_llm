@@ -48,8 +48,10 @@ _Coming soon._ <!-- Add screenshots under docs/screenshots/ and reference here. 
 | Model | Size | Source (GGUF) | License |
 |-------|------|---------------|---------|
 | Gemma 3 270M IT | ~253 MB | `unsloth/gemma-3-270m-it-GGUF` | [Gemma Terms](https://ai.google.dev/gemma/terms) |
-| Phi-3 Mini 4K | ~2.4 GB | `bartowski/Phi-3-mini-4k-instruct-GGUF` | MIT |
-| Llama 3.2 3B | ~2.0 GB | `bartowski/Llama-3.2-3B-Instruct-GGUF` | [Llama 3.2 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/LICENSE) |
+| Phi-3 Mini 4K Q4_K_M | ~2.4 GB | `bartowski/Phi-3-mini-4k-instruct-GGUF` | MIT |
+| Llama 3.2 3B Q4_K_M | ~2.0 GB | `bartowski/Llama-3.2-3B-Instruct-GGUF` | [Llama 3.2 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/LICENSE) |
+| Gemma 4 E2B IT (Vision) | ~3.11 GB (+ ~941 MB mmproj) | `unsloth/gemma-4-E2B-it-GGUF` | [Gemma Terms](https://ai.google.dev/gemma/terms) |
+| Gemma 4 E4B IT (Vision) | ~4.98 GB (+ ~945 MB mmproj) | `unsloth/gemma-4-E4B-it-GGUF` | [Gemma Terms](https://ai.google.dev/gemma/terms) |
 | LFM3 1.7B | ~1.05 GB | `LiquidAI/LFM3-1.7B-GGUF` | [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/main/LICENSE) |
 
 Each model is downloaded from Hugging Face on demand and is governed by its own
