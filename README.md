@@ -22,10 +22,18 @@ prompts, conversations, and documents never leave the device.
 - **Streaming chat** — true token-by-token output with a **Stop** button, and
   per-model prompt templates (Gemma / Phi / Llama) so each model is prompted the
   way it was trained.
+- **Read-aloud** — speak assistant replies with pause, resume, and a speed saved
+  in Settings.
+- **System prompts** — save prompt presets and start a chat from one, or copy one
+  into the chat’s system prompt.
+- **Per-model generation settings** — temperature, reply length, and sampling
+  apply on the next reply; threads, context size, and batch size apply the next
+  time that model is loaded.
 - **Document Q&A (RAG)** — import PDF / DOCX / TXT; BGE-small embeddings +
   ObjectBox HNSW retrieval, toggleable per conversation.
 - **Tool-calling agent** — an optional per-conversation mode where the model can
-  call tools (calculator, date/time, document search) in a bounded loop.
+  call tools (calculator, date/time, document search, model info) in a bounded
+  loop.
 - **Rolling memory** — long conversations are summarized beyond the recent window
   so the model keeps earlier context.
 - **Diagnostics** — in-app logs and an optional (off-by-default) Model I/O trace
@@ -40,8 +48,11 @@ _Coming soon._ <!-- Add screenshots under docs/screenshots/ and reference here. 
 | Model | Size | Source (GGUF) | License |
 |-------|------|---------------|---------|
 | Gemma 3 270M IT | ~253 MB | `unsloth/gemma-3-270m-it-GGUF` | [Gemma Terms](https://ai.google.dev/gemma/terms) |
-| Phi-3 Mini 4K | ~2.4 GB | `bartowski/Phi-3-mini-4k-instruct-GGUF` | MIT |
-| Llama 3.2 3B | ~2.0 GB | `bartowski/Llama-3.2-3B-Instruct-GGUF` | [Llama 3.2 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/LICENSE) |
+| Phi-3 Mini 4K Q4_K_M | ~2.4 GB | `bartowski/Phi-3-mini-4k-instruct-GGUF` | MIT |
+| Llama 3.2 3B Q4_K_M | ~2.0 GB | `bartowski/Llama-3.2-3B-Instruct-GGUF` | [Llama 3.2 Community License](https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/LICENSE) |
+| Gemma 4 E2B IT (Vision) | ~3.11 GB (+ ~941 MB mmproj) | `unsloth/gemma-4-E2B-it-GGUF` | [Gemma Terms](https://ai.google.dev/gemma/terms) |
+| Gemma 4 E4B IT (Vision) | ~4.98 GB (+ ~945 MB mmproj) | `unsloth/gemma-4-E4B-it-GGUF` | [Gemma Terms](https://ai.google.dev/gemma/terms) |
+| LFM3 1.7B | ~1.05 GB | `LiquidAI/LFM3-1.7B-GGUF` | [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/main/LICENSE) |
 
 Each model is downloaded from Hugging Face on demand and is governed by its own
 license/usage terms, linked above.
@@ -93,12 +104,14 @@ Feature-first layout under `lib/`:
 | Area | Path | Purpose |
 |------|------|---------|
 | Core engine | `lib/core/engine/` | `InferenceBackend`, chat templates, backend selection |
-| Providers | `lib/core/providers/` | Riverpod providers (inference, download, embeddings, ObjectBox) |
+| Providers | `lib/core/providers/` | Riverpod providers (inference, download, embeddings, ObjectBox, TTS) |
+| TTS | `lib/core/services/` + `lib/core/platform/` | `TtsService`, `FlutterTtsService`, `NoOpTtsService` |
 | Logging | `lib/core/logging/` | App logs + optional Model I/O trace |
 | Models | `lib/features/models/` | Catalog, downloads, load/unload |
-| Chat | `lib/features/chat/` | Conversations, streaming, prompt building, memory |
+| Chat | `lib/features/chat/` | Conversations, streaming, prompt building, memory, read-aloud |
 | Agent | `lib/features/agent/` | Tools, registry, bounded agent loop |
 | Documents | `lib/features/documents/` | Ingestion, chunking, embeddings, retrieval |
+| Settings | `lib/features/settings/` | RAG/TTS sliders, per-model generation settings |
 
 - Deep dive: [docs/PROJECT.md](docs/PROJECT.md)
 - Agent design: [docs/agent-harness-architecture.md](docs/agent-harness-architecture.md)

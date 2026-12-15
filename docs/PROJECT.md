@@ -1,8 +1,8 @@
 # Loki LLM
 
-> **100% on-device LLM for Android & iOS** — private, offline, no cloud required.
+> **100% on-device LLM for Android** — private, offline, no cloud required.
 
-**Version:** 1.0.0+1 | **Branch:** feature/phase-7-polish-ux | **SDK:** Dart ^3.5.3 / Flutter
+**Version:** 1.3.0+4 | **SDK:** Dart ^3.5.3 / Flutter
 
 ---
 
@@ -30,7 +30,7 @@ Loki LLM is a Flutter application that runs large language models entirely on-de
 
 **Key capabilities:**
 
-- Browse and download curated LLM models from Hugging Face (or sideload your own `.gguf` / `.task` files)
+- Browse and download curated LLM models from Hugging Face (or sideload your own `.gguf` files)
 - Chat with any downloaded model with real-time token streaming
 - Import PDF, DOCX, and TXT documents and ground conversations in their content (RAG)
 - Configurable chunking and retrieval settings
@@ -47,7 +47,7 @@ graph TD
     ROUTER["appRouterProvider\n(GoRouter)"]
     ONBOARD["OnboardingScreen"]
     SETTINGS["SettingsScreen"]
-    SHELL["StatefulShellRoute\n(BottomNavigationBar)"]
+    SHELL["StatefulShellRoute\n(PrismDock)"]
     MODELS["ModelsScreen"]
     CHAT["ChatScreen / ConversationScreen"]
     DOCS["DocumentsScreen"]
@@ -68,7 +68,6 @@ graph TD
     CHUNK_REPO["DocumentChunkRepository\n(HNSW index)"]
 
     LLAMA["LlamaCppBackend\n(flutter_llama)"]
-    MEDI["MediaPipeBackend\n(flutter_gemma)"]
     ONNX["ONNX Runtime\n(BGE-small-en-v1.5)"]
 
     MAIN --> APP
@@ -95,7 +94,6 @@ graph TD
     DOCS_N --> CHUNK_REPO
 
     INF_N --> LLAMA
-    INF_N --> MEDI
     EMB_S --> ONNX
     DL_S --> FS_S
 
@@ -121,8 +119,8 @@ graph TD
 | **Database** | objectbox_flutter_libs | ^4.0.2 | ObjectBox native libs for Flutter |
 | **Navigation** | go_router | ^14.3.0 | Declarative routing, deep links |
 | **Persistence** | shared_preferences | ^2.3.2 | Settings and onboarding flag |
-| **LLM Backend** | flutter_gemma | ^0.11.8 | MediaPipe inference for `.task` files |
 | **LLM Backend** | flutter_llama | ^1.1.2 | llama.cpp inference for `.gguf` files |
+| **TTS** | flutter_tts | ^4.2.5 | Text-to-speech (read-aloud on Android) |
 | **Networking** | dio | ^5.9.2 | Model downloads with progress |
 | **File Picker** | file_picker | ^10.3.10 | Sideload models & ingest documents |
 | **Storage Paths** | path_provider | ^2.1.5 | App documents directory |
@@ -153,22 +151,38 @@ lib/
 │   ├── engine/
 │   │   ├── inference_backend.dart     # Abstract base class for LLM backends
 │   │   ├── backend_selector.dart      # backendForModel() — format → backend
-│   │   ├── llama_cpp_backend.dart     # flutter_llama wrapper (.gguf)
-│   │   └── mediapipe_backend.dart     # flutter_gemma wrapper (.task)
+│   │   ├── chat_template.dart         # Per-model chat templates + stop sequences
+│   │   └── llama_cpp_backend.dart     # flutter_llama wrapper (.gguf)
+│   ├── platform/
+│   │   ├── haptics.dart               # Haptic feedback on key actions
+│   │   ├── flutter_tts_service.dart   # flutter_tts-backed TtsService
+│   │   ├── no_op_tts_service.dart     # No-op TtsService (tests / unsupported)
+│   │   └── picker_keep_alive.dart     # Android foreground service around file pickers
 │   ├── providers/
 │   │   ├── objectbox_provider.dart    # objectBoxStoreProvider
 │   │   ├── shared_preferences_provider.dart
 │   │   ├── inference_provider.dart    # InferenceNotifier (load/unload)
 │   │   ├── embedding_provider.dart    # embeddingServiceProvider
-│   │   └── download_provider.dart     # dioProvider, fileStorageServiceProvider
+│   │   ├── download_provider.dart     # dioProvider, fileStorageServiceProvider
+│   │   └── tts_provider.dart          # ttsServiceProvider
 │   ├── router/
 │   │   └── app_router.dart            # appRouterProvider, _ScaffoldWithNavBar
-│   └── services/
-│       ├── download_service.dart      # Dio-based model download with progress
-│       ├── embedding_service.dart     # EmbeddingService (ONNX BGE-small)
-│       ├── file_storage_service.dart  # Model file path management
-│       ├── ram_check_service.dart     # confirmLoad() dialog
-│       └── text_extraction_service.dart  # PDF/DOCX/TXT → plain text
+│   ├── services/
+│   │   ├── download_service.dart      # Dio-based model download with progress
+│   │   ├── embedding_service.dart     # EmbeddingService (ONNX BGE-small)
+│   │   ├── file_storage_service.dart  # Model file path management
+│   │   ├── ram_check_service.dart     # confirmLoad() dialog
+│   │   ├── text_extraction_service.dart  # PDF/DOCX/TXT → plain text
+│   │   └── tts_service.dart           # TtsService abstract API (read-aloud)
+│   ├── theme/
+│   │   └── prism_relay.dart           # Colour tokens, motion, ThemeData (light only)
+│   └── widgets/
+│       ├── prism_dock.dart            # Floating three-tab dock for the shell
+│       ├── prism_hero.dart            # 200 dp hero tile (Models, Chat, Documents)
+│       ├── prism_art.dart             # Painted welcome and document art
+│       ├── prism_icon.dart            # PrismGlyph → Lucide icon map, brand mark
+│       └── prism_blocks.dart          # Section header, empty state, error banner, notice,
+│                                      # delete confirm dialog, background wash
 │
 ├── features/
 │   ├── models/
@@ -214,14 +228,14 @@ lib/
 │   │
 │   ├── settings/
 │   │   ├── domain/
-│   │   │   └── app_settings.dart      # AppSettings (chunkSize, topK)
+│   │   │   └── app_settings.dart      # AppSettings (chunkSize, topK, TTS speed, …)
 │   │   └── presentation/
 │   │       ├── settings_notifier.dart # SettingsNotifier (SharedPreferences-backed)
-│   │       └── settings_screen.dart   # Sliders for chunkSize / topK
+│   │       └── settings_screen.dart   # RAG/TTS sliders, per-model generation settings, How Loki works
 │   │
 │   └── onboarding/
 │       └── presentation/
-│           └── onboarding_screen.dart # 3-page PageView + onboarding_complete flag
+│           └── onboarding_screen.dart # single welcome page + onboarding_complete flag
 
 test/
 ├── widget_test.dart       # App smoke test
@@ -328,18 +342,14 @@ stateDiagram-v2
 ```mermaid
 flowchart LR
     MODEL["Model.format"]
-    TASK{"format == 'task'?"}
-    MEDIA["MediaPipeBackend\n(flutter_gemma)\n.task files — Gemma"]
     LLAMA["LlamaCppBackend\n(flutter_llama)\n.gguf files — any GGUF"]
 
-    MODEL --> TASK
-    TASK -- yes --> MEDIA
-    TASK -- no --> LLAMA
+    MODEL --> LLAMA
 ```
 
 ### Multimodal (Gemma 4 vision)
 
-On-device image-grounded chat, shipping in v1.2.0 for Gemma 4 E2B/E4B (epic `#18`; Bonsai 27B, `#23`, deferred to v1.3.0).
+On-device image-grounded chat, shipped in v1.2.0 for Gemma 4 E2B/E4B (epic `#18`; Bonsai 27B, `#23`, still deferred).
 
 **Domain & capability detection.** `Model.mmprojFilename`, `mmprojHuggingFaceRepo`, `mmprojLocalPath`, and `mmprojSizeBytes`, plus `Message.imagePath`, support attaching an image to a chat message and loading a companion mmproj vision projector alongside a base GGUF model. `isMultimodalModel()` (`lib/features/models/domain/model.dart`) is the single capability signal — whether `mmprojFilename` is set, no separate boolean. That's a *catalog* signal only; the *native-verified* signal is `InferenceBackend.supportsVision`, populated from a native capability check (`mtmd_support_vision`) and cached at load time. UI gating (image-attach button, loading-overlay lockout) checks both layers — catalog says the model *should* support vision, `supportsVision` confirms the loaded mmproj actually reported it.
 
@@ -469,6 +479,7 @@ graph TD
     DL["downloadServiceProvider"]
     INF["inferenceNotifierProvider"]
     EMB["embeddingServiceProvider"]
+    TTS_S["ttsServiceProvider"]
 
     MODELS_N["modelsNotifierProvider"]
     CHAT_N["chatNotifierProvider\n(family: conversationId)"]
@@ -477,6 +488,7 @@ graph TD
 
     SPREFS --> ROUTER
     SPREFS --> SETTINGS
+    SPREFS --> TTS_S
     OBX --> MODEL_REPO
     OBX --> CONV_REPO
     OBX --> MSG_REPO
@@ -496,6 +508,7 @@ graph TD
     EMB --> CHAT_N
     CHUNK_REPO --> CHAT_N
     SETTINGS --> CHAT_N
+    TTS_S --> CHAT_N
 
     CONV_REPO --> CONV_LIST
 
@@ -519,28 +532,31 @@ graph TD
 | `message_bubble_test.dart` | `MessageBubble` renders an attached image when `imagePath` is set, renders none when null | Widget test with a real temp-file PNG |
 | `chat_test.dart` | `_buildPrompt` output, streaming state transitions, auto-title logic, `shouldSendMessage`/`firstMessageTitle` (image-only send gating and title fallback), `historyTurnsForPrompt`/`imagePathsForGeneration` (image marker applied only to the current turn, `imagePaths` gated on `supportsVision`) | Mocks inference backend. **Gap:** `ChatNotifier.send()`'s actual `generate()` call sites aren't exercised end-to-end (would need a real ObjectBox store — see `models_notifier_test.dart` note) |
 | `ram_check_service_test.dart` | `isLargeModel`/`ramWarningMessage` combined-size threshold math, vision vs. text-only dialog wording, vision model with unknown mmproj size | Pure Dart |
-| `models_notifier_test.dart` | `loadingModelOf`, `shouldReconcileStaleModels`/`staleModelsToReconcile` (cold-start reconciliation runs once, not on every rebuild), `ModelAlreadyLoadingException` | Pure Dart. A real ObjectBox-backed test was attempted first but this environment lacks the native lib `flutter test` needs (`Failed to load dynamic library 'libobjectbox.dylib'` — a separate install step, not yet done here or verified in CI) |
+| `models_notifier_test.dart` | `loadingModelOf`, `shouldReconcileStaleModels`/`staleModelsToReconcile` (cold-start reconciliation runs once, not on every rebuild; a cut-off or failed download with no file resets to available), `ModelAlreadyLoadingException` | Pure Dart. A real ObjectBox-backed test was attempted first but this environment lacks the native lib `flutter test` needs (`Failed to load dynamic library 'libobjectbox.dylib'` — a separate install step, not yet done here or verified in CI) |
 | `conversation_screen_test.dart` | `stillAllowsAttachment` (image-attachment survives a transient `AsyncLoading` model-switch tick, dropped once settled on a non-vision result), `attachedPathToRestoreAfterSendError` (only restores when the file still exists) | Pure Dart |
+| `prism_models_test.dart` | Models screen: selecting a model updates the hero without downloading, the loading page follows model state, live transfers stay scoped to the selected model, a failed load keeps its reason in the hero | Widget test with an overridden `ModelsNotifier` |
+| `prism_documents_test.dart` | Documents screen: an import keeps the imported list on screen, and the Import button comes back after a failed import | Widget test with an overridden `DocumentsNotifier` |
 | `embedding_test.dart` | `EmbeddingService` init, `embedQuery` vs `embedPassage` prefix, cosine similarity | Requires ONNX asset in test runner |
 | `rag_test.dart` | Full document ingestion pipeline, `findSimilar` returns top-k nearest chunks | Uses ObjectBox in-memory config |
 | `download_test.dart` | `DownloadService` progress callbacks, cancel token, file write | Mocks Dio |
 | `settings_test.dart` | `SettingsNotifier` defaults, `setChunkSize`, `setTopK` persist correctly | Mocks SharedPreferences |
 | `onboarding_test.dart` | `onboarding_complete` flag read on cold start, written after `_finish()` | Mocks SharedPreferences |
 | `polish_test.dart` | `recommendationBadge` values, RAM guard dialog threshold | Widget test for dialog |
-| `local_packages/llama_engine/test/llama_engine_test.dart` | `LlamaConfig`/`GenerationParams` `toMap()` serialization for multimodal fields | Separate package — run via `cd local_packages/llama_engine && flutter test` |
+| `eval_test.dart` | Lightweight eval harness for prompt/response sanity checks | Pure Dart where possible |
+| `local_packages/llama_engine/test/llama_engine_test.dart` | `LlamaConfig`/`GenerationParams` `toMap()` serialization for multimodal fields | Separate package — run via `cd local_packages/llama_engine && fvm flutter test` |
 
 **Run all tests:**
 ```bash
-flutter test
+fvm flutter test
 ```
 
 **Run a single file:**
 ```bash
-flutter test test/engine_test.dart
+fvm flutter test test/engine_test.dart
 ```
 
 **Notes on native stubs:**
-- ObjectBox and flutter_llama/flutter_gemma use native code unavailable in the Flutter test host. Tests that exercise these code paths use in-memory ObjectBox configurations or mock the repository/backend abstractions via dependency injection through Riverpod `ProviderScope` overrides.
+- ObjectBox and flutter_llama use native code unavailable in the Flutter test host. Tests that exercise these code paths use in-memory ObjectBox configurations or mock the repository/backend abstractions via dependency injection through Riverpod `ProviderScope` overrides.
 
 ---
 
@@ -548,24 +564,23 @@ flutter test test/engine_test.dart
 
 ```bash
 # Install dependencies
-flutter pub get
+fvm flutter pub get
 
 # Regenerate code (after model/provider changes)
-dart run build_runner build --delete-conflicting-outputs
+fvm dart run build_runner build --delete-conflicting-outputs
 
 # Run the app
-flutter run
+fvm flutter run
 
 # Run on a specific device
-flutter run -d <device-id>
+fvm flutter run -d <device-id>
 
 # Static analysis
-flutter analyze
+fvm flutter analyze
 
 # Run tests
-flutter test
+fvm flutter test
 
 # Build
-flutter build apk           # Android
-flutter build ios           # iOS
+fvm flutter build apk           # Android
 ```

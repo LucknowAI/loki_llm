@@ -1,10 +1,13 @@
 import '../domain/model.dart';
 
+/// The small model the Models screen suggests to a first-time user.
+const kStarterModelId = 'gemma3-270m-it';
+
 /// Curated models shown to users on first launch.
 /// These are seeded into ObjectBox when the DB is empty.
 const List<Model> kCuratedModels = [
   Model(
-    id: 'gemma3-270m-it',
+    id: kStarterModelId,
     name: 'Gemma 3 270M IT',
     sizeLabel: '253 MB',
     sizeBytes: 265289728,
@@ -53,6 +56,15 @@ const List<Model> kCuratedModels = [
     mmprojFilename: 'mmproj-F16.gguf',
     mmprojHuggingFaceRepo: 'unsloth/gemma-4-E4B-it-GGUF',
     mmprojSizeBytes: 990372672,
+  ),
+  Model(
+    id: 'lfm3-1.7b',
+    name: 'LFM3 1.7B',
+    sizeLabel: '1.05 GB',
+    sizeBytes: 1049615680,
+    format: 'gguf',
+    huggingFaceRepo: 'LiquidAI/LFM3-1.7B-GGUF',
+    filename: 'LFM3-1.7B-QAD-Q4_0.gguf',
   ),
 ];
 

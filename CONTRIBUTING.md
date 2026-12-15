@@ -77,7 +77,11 @@ Do **not** open feature PRs against `main`. Maintainers cut releases by merging
 
 ## Pull request checklist
 
-- [ ] CI passes (`Analyze & test`)
+- [ ] CI passes (`Analyze & test`, `Require linked issue`, `Require milestone`
+      — the latter two are enforced automatically for PRs against `develop`)
+- [ ] Linked to an issue (`Fixes #<n>` in the description, or linked manually
+      in the sidebar)
+- [ ] Milestone set on the PR (copied onto the issue(s) it closes when merged)
 - [ ] `fvm flutter analyze` is clean
 - [ ] Tests added or updated when behavior changes
 - [ ] `build_runner` run if you changed `@freezed`, `@riverpod`, or ObjectBox
@@ -125,6 +129,12 @@ User-visible changes belong in [CHANGELOG.md](CHANGELOG.md) under the
 4. Open a **Release vX.Y.Z** PR: `develop` → `main` (squash merge).
 5. Tag `vX.Y.Z` on `main` and publish a [GitHub Release](https://github.com/LucknowAI/loxi_llm/releases).
 6. Merge `main` back into `develop`.
+
+See [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md) for the full
+checklist — pre-release readiness review, an issue-tracking gotcha with
+`develop`-targeted PRs, preserving contributor attribution through the
+squash merge, attaching a signed APK to the Release, and post-release
+housekeeping.
 
 ## Community
 

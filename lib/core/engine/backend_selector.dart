@@ -6,7 +6,6 @@ import 'llama_cpp_backend.dart';
 ///
 /// All models run through [LlamaCppBackend] (GGUF via the MIT `llama_engine`
 /// plugin). Each call returns a NEW instance; the caller ([InferenceNotifier])
-/// keeps it alive.
-InferenceBackend backendForModel(Model model) {
-  return LlamaCppBackend();
-}
+/// keeps it alive. Per-model sampling defaults are passed in at load and
+/// generate time.
+InferenceBackend backendForModel(Model model) => LlamaCppBackend();

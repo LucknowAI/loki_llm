@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../core/engine/chat_template.dart';
+import '../../../core/engine/inference_backend.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/logging/model_io_logger.dart';
 import '../../../core/logging/model_io_trace.dart';
@@ -15,11 +16,13 @@ import '../application/conversation_summarizer.dart';
 import '../application/prompt_builder.dart';
 import '../data/conversation_repository.dart';
 import '../data/message_repository.dart';
+import '../domain/conversation.dart';
 import '../domain/message.dart';
 import '../domain/message_role.dart';
 import '../../documents/data/document_chunk_repository.dart';
 import '../../documents/data/document_repository.dart';
 import '../../documents/domain/document_chunk.dart';
+import '../../settings/domain/generation_settings.dart';
 import '../../settings/presentation/settings_notifier.dart';
 import 'conversation_list_notifier.dart';
 
@@ -27,12 +30,15 @@ part 'chat_notifier.g.dart';
 
 /// UI state for a single conversation.
 class ChatState {
-  const ChatState({required this.messages, this.streamingText});
+  const ChatState({required this.messages, this.streamingText, this.error});
 
   final List<Message> messages;
 
   /// Non-null during active streaming; null when idle.
   final String? streamingText;
+
+  /// Short message from the last failed generation; the screen shows it once.
+  final String? error;
 
   bool get isStreaming => streamingText != null;
 
@@ -40,14 +46,28 @@ class ChatState {
     List<Message>? messages,
     String? streamingText,
     bool clearStreaming = false,
+    String? error,
   }) {
     return ChatState(
       messages: messages ?? this.messages,
       streamingText:
           clearStreaming ? null : (streamingText ?? this.streamingText),
+      error: error ?? this.error,
     );
   }
 }
+
+/// The chat state after a generation fails: back to idle, messages kept, and
+/// a short message for the user. A plain `AsyncError` can't do this job —
+/// Riverpod keeps the previous value inside it, so `isStreaming` stayed true,
+/// the Stop button stayed up, and the composer stayed locked.
+ChatState failedGenerationState(ChatState current, Object error) =>
+    current.copyWith(
+      clearStreaming: true,
+      error: error is TimeoutException
+          ? 'The model took too long to respond.'
+          : 'Error: $error',
+    );
 
 /// Whether [ChatNotifier.send] should proceed — either non-empty text or an
 /// attached image is required (image-only sends are allowed).
@@ -110,14 +130,13 @@ List<ChatTurn> historyTurnsForPrompt(
 /// Messages to seed a new turn's [ChatState] with, recovering from
 /// [fetchFromRepo] when [currentMessages] is unusable.
 ///
-/// `state.valueOrNull` is null right after a previous turn's generation
-/// failed — [ChatNotifier]'s stream `onError` and the agent loop's catch
-/// both set `state` to a plain `AsyncError` with no previous value attached.
-/// Without this fallback, [ChatNotifier.send] reading `state.requireValue`
-/// would throw that stale error before the new message ever got a chance to
-/// generate a response — and since nothing ever moves `state` back to
-/// `AsyncData` on its own, every later send in the conversation would fail
-/// the exact same way.
+/// `state.valueOrNull` is null if the notifier is sitting in an `AsyncError`
+/// with no previous value (e.g. loading the messages failed). Without this
+/// fallback, [ChatNotifier.send] reading `state.requireValue` would throw that
+/// stale error before the new message ever got a chance to generate a
+/// response — and since nothing ever moves `state` back to `AsyncData` on its
+/// own, every later send in the conversation would fail the exact same way.
+/// A failed generation no longer lands here: see [failedGenerationState].
 ///
 /// [fetchFromRepo] is only called when needed (never on the common
 /// success path) and its result already includes [excludingMessageId] — the
@@ -189,7 +208,8 @@ class ChatNotifier extends _$ChatNotifier {
       log.warn(_logTag, 'send() aborted — no model loaded');
       throw StateError('No model loaded');
     }
-    log.debug(_logTag, 'backend=${backend.runtimeType} isLoaded=${backend.isLoaded}');
+    log.debug(
+        _logTag, 'backend=${backend.runtimeType} isLoaded=${backend.isLoaded}');
 
     // Same "don't send" contract as the no-model-loaded guard above: verify
     // before anything is persisted, not after. An image can vanish between
@@ -199,8 +219,10 @@ class ChatNotifier extends _$ChatNotifier {
     if (imagePath != null &&
         backend.supportsVision &&
         !await File(imagePath).exists()) {
-      log.warn(_logTag, 'send() aborted — attached image no longer exists: $imagePath');
-      throw StateError('Attached image is no longer available. Please re-attach.');
+      log.warn(_logTag,
+          'send() aborted — attached image no longer exists: $imagePath');
+      throw StateError(
+          'Attached image is no longer available. Please re-attach.');
     }
 
     final convRepo = ref.read(conversationRepositoryProvider);
@@ -227,12 +249,27 @@ class ChatNotifier extends _$ChatNotifier {
     // look pre-persist to the caller despite msgRepo.save() above having
     // already run. See priorMessagesFor for how `current` is built now.
     try {
-      // Update conversation title if this is the first message
+      // First message sets the title. Every send records the model that
+      // answered, so the list can show its name instead of "No model".
+      final loadedModel =
+          ref.read(inferenceNotifierProvider.notifier).loadedModel;
       final conversation = convRepo.getById(conversationId);
-      if (conversation != null && conversation.title == 'New conversation') {
-        final title = firstMessageTitle(userText);
-        convRepo.save(conversation.copyWith(title: title, updatedAtMs: now));
-        ref.invalidate(conversationListNotifierProvider);
+      if (conversation != null) {
+        final loadedId = loadedModel?.id ?? '';
+        final nextTitle = isPlaceholderChatTitle(conversation.title)
+            ? firstMessageTitle(userText)
+            : conversation.title;
+        final nextModelId =
+            loadedId.isNotEmpty ? loadedId : conversation.modelId;
+        if (nextTitle != conversation.title ||
+            nextModelId != conversation.modelId) {
+          convRepo.save(conversation.copyWith(
+            title: nextTitle,
+            modelId: nextModelId,
+            updatedAtMs: now,
+          ));
+          ref.invalidate(conversationListNotifierProvider);
+        }
       }
 
       // Update UI with user message + signal streaming start. See
@@ -256,7 +293,6 @@ class ChatNotifier extends _$ChatNotifier {
       // (the persisted ModelStatus.loaded flag is reset on startup, and
       // conversation.modelId is often empty). Precedence: loaded → conversation →
       // generic fallback.
-      final loadedModel = ref.read(inferenceNotifierProvider.notifier).loadedModel;
       final modelName = loadedModel?.name ?? 'unknown';
       final modelId = loadedModel?.id ?? (conversation?.modelId ?? '');
       final template = ChatTemplate.forModelId(modelId);
@@ -288,8 +324,9 @@ class ChatNotifier extends _$ChatNotifier {
       // observed ~186s for one image on a mid-range phone — versus a few
       // seconds for text-only prefill. Give it real headroom rather than
       // timing out mid-encode.
-      final generationTimeout =
-          wantsVision ? const Duration(seconds: 300) : const Duration(seconds: 60);
+      final generationTimeout = wantsVision
+          ? const Duration(seconds: 300)
+          : const Duration(seconds: 60);
 
       // Tool-calling agent path (per-conversation toggle). When enabled and the
       // loaded model supports tools, the model decides which tools to call; the
@@ -310,6 +347,7 @@ class ChatNotifier extends _$ChatNotifier {
             ragChunks: ragChunks,
             imageMarker: imageMarker,
             imagePaths: generationImagePaths,
+            waitStartMs: now,
           );
           return;
         }
@@ -336,7 +374,8 @@ class ChatNotifier extends _$ChatNotifier {
         ragContext: _buildRagContext(ragChunks),
       );
       // ~4 chars/token is a rough heuristic for spotting context-window issues.
-      log.info(_logTag,
+      log.info(
+          _logTag,
           'prompt built (${template.kind.name}): ${prompt.length} chars '
           '(~${(prompt.length / 4).round()} tokens est)');
 
@@ -354,7 +393,11 @@ class ChatNotifier extends _$ChatNotifier {
       final genStartMs = DateTime.now().millisecondsSinceEpoch;
       int? firstTokenMs;
 
-      void recordIo(TraceOutcome outcome, {String? error}) {
+      void recordIo(
+        TraceOutcome outcome,
+        int totalDurationMs, {
+        String? error,
+      }) {
         if (!captureIo) return;
         ioLogger.record(ModelIoTrace(
           timestampMs: genStartMs,
@@ -368,7 +411,7 @@ class ChatNotifier extends _$ChatNotifier {
           outputText: buffer.toString(),
           tokenCount: tokenCount,
           timeToFirstTokenMs: firstTokenMs,
-          totalDurationMs: DateTime.now().millisecondsSinceEpoch - genStartMs,
+          totalDurationMs: totalDurationMs,
           outcome: outcome,
           error: error,
         ));
@@ -380,14 +423,12 @@ class ChatNotifier extends _$ChatNotifier {
       log.info(_logTag, 'invoking native generate()');
       await log.flush();
 
-      _tokenSub = backend
-          .generate(
-            prompt,
-            stopSequences: template.stopSequences,
-            imagePaths: generationImagePaths,
-          )
-          .timeout(generationTimeout)
-          .listen(
+      _tokenSub = _generate(
+        backend,
+        prompt,
+        stopSequences: template.stopSequences,
+        imagePaths: generationImagePaths,
+      ).timeout(generationTimeout).listen(
         (token) {
           if (myGeneration != _generation) return;
           if (tokenCount == 0) {
@@ -397,22 +438,33 @@ class ChatNotifier extends _$ChatNotifier {
           tokenCount++;
           buffer.write(token);
           state = AsyncData(
-            state.requireValue.copyWith(streamingText: buffer.toString()),
+            state.requireValue.copyWith(
+              streamingText: template.visibleReply(buffer.toString()),
+            ),
           );
         },
         onDone: () {
           if (myGeneration != _generation) return;
-          log.info(_logTag,
+          log.info(
+              _logTag,
               'generation ${_stopRequested ? 'stopped' : 'done'}: '
               '$tokenCount tokens, ${buffer.length} chars');
-          recordIo(_stopRequested ? TraceOutcome.stopped : TraceOutcome.done);
           final assistantMs = DateTime.now().millisecondsSinceEpoch;
+          final totalDurationMs = assistantMs - genStartMs;
+          recordIo(
+            _stopRequested ? TraceOutcome.stopped : TraceOutcome.done,
+            totalDurationMs,
+          );
           final assistantMsg = Message(
             id: 'msg-$assistantMs',
             conversationId: conversationId,
             role: MessageRole.assistant,
-            content: buffer.toString(),
+            content: template.visibleReply(buffer.toString()),
             createdAtMs: assistantMs,
+            tokenCount: tokenCount,
+            timeToFirstTokenMs: firstTokenMs,
+            totalDurationMs: totalDurationMs,
+            replyWaitMs: assistantMs - now,
           );
           msgRepo.save(assistantMsg);
 
@@ -428,10 +480,11 @@ class ChatNotifier extends _$ChatNotifier {
           ));
         },
         onError: (Object e, StackTrace st) async {
-          AppLogger.instance
-              .error(_logTag, 'generation error after $tokenCount tokens', e, st);
+          AppLogger.instance.error(
+              _logTag, 'generation error after $tokenCount tokens', e, st);
           recordIo(
             e is TimeoutException ? TraceOutcome.timeout : TraceOutcome.error,
+            DateTime.now().millisecondsSinceEpoch - genStartMs,
             error: e.toString(),
           );
           // A client-side timeout only stops the Dart listener — the native
@@ -450,20 +503,19 @@ class ChatNotifier extends _$ChatNotifier {
             try {
               await backend.stop();
             } catch (stopError, stopSt) {
-              AppLogger.instance.error(
-                  _logTag, 'backend.stop() after timeout failed', stopError, stopSt);
+              AppLogger.instance.error(_logTag,
+                  'backend.stop() after timeout failed', stopError, stopSt);
             }
           }
           if (myGeneration != _generation) return;
-          state = AsyncError(e, st);
+          state = AsyncData(failedGenerationState(state.requireValue, e));
         },
         cancelOnError: true,
       );
     } catch (e, st) {
-      log.error(_logTag, 'send() failed after persist, clearing streaming', e, st);
-      if (state.valueOrNull != null) {
-        state = AsyncData(state.requireValue.copyWith(clearStreaming: true));
-      }
+      log.error(
+          _logTag, 'send() failed after persist, clearing streaming', e, st);
+      _updateState((s) => s.copyWith(clearStreaming: true));
       // throwWithStackTrace rather than a plain throw so the wrapper's stack
       // trace still points at where [e] actually originated, not just this
       // catch block.
@@ -476,6 +528,43 @@ class ChatNotifier extends _$ChatNotifier {
   /// the model's context window (the native backend hard-truncates beyond
   /// this, but windowing here preserves the system prompt + RAG context).
   static const int _maxHistoryMessages = 20;
+
+  GenerationSettings _sampling() {
+    final id =
+        ref.read(inferenceNotifierProvider.notifier).loadedModel?.id ?? '';
+    return ref.read(settingsNotifierProvider.notifier).generationFor(id);
+  }
+
+  Stream<String> _generate(
+    InferenceBackend backend,
+    String prompt, {
+    required List<String> stopSequences,
+    String? grammar,
+    List<String> imagePaths = const [],
+    int? maxTokens,
+  }) {
+    final sampling = _sampling().copyWith(maxTokens: maxTokens);
+    final loaded = backend.generationParams['contextSize'];
+    final context = loaded is int ? loaded : sampling.contextSize;
+    return backend.generate(
+      prompt,
+      stopSequences: stopSequences,
+      grammar: grammar,
+      imagePaths: imagePaths,
+      maxTokens: sampling.maxTokensForLoadedContext(context),
+      temperature: sampling.temperature,
+      topK: sampling.topK,
+      topP: sampling.topP,
+      repeatPenalty: sampling.repeatPenalty,
+    );
+  }
+
+  /// Applies [update] to the current [ChatState], or does nothing when state
+  /// holds no value (loading or error), e.g. after a previous turn errored.
+  void _updateState(ChatState Function(ChatState) update) {
+    final current = state.valueOrNull;
+    if (current != null) state = AsyncData(update(current));
+  }
 
   /// Stop the in-flight generation. The partial reply already streamed is kept
   /// (the stream's onDone saves it). No-op when nothing is streaming.
@@ -510,16 +599,20 @@ class ChatNotifier extends _$ChatNotifier {
     final summarizer = ConversationSummarizer(
       generate: (instruction) async {
         final prompt = buildPrompt(
-          template: template,
-          turns: [ChatTurn(MessageRole.user, instruction)],
-        );
+              template: template,
+              turns: [ChatTurn(MessageRole.user, instruction)],
+            ) +
+            template.summaryPrefill;
         final buffer = StringBuffer();
-        await for (final token in backend
-            .generate(prompt, stopSequences: template.stopSequences)
-            .timeout(const Duration(seconds: 120))) {
+        await for (final token in _generate(
+          backend,
+          prompt,
+          stopSequences: template.stopSequences,
+          maxTokens: GenerationSettings.summarizerMaxTokens,
+        ).timeout(const Duration(seconds: 120))) {
           buffer.write(token);
         }
-        return buffer.toString();
+        return template.visibleReply(buffer.toString());
       },
     );
 
@@ -546,8 +639,11 @@ class ChatNotifier extends _$ChatNotifier {
         try {
           await backend.stop();
         } catch (stopError, stopSt) {
-          log.error(_logTag, 'backend.stop() after summarization timeout failed',
-              stopError, stopSt);
+          log.error(
+              _logTag,
+              'backend.stop() after summarization timeout failed',
+              stopError,
+              stopSt);
         }
       }
       return existingSummary;
@@ -567,6 +663,7 @@ class ChatNotifier extends _$ChatNotifier {
     required List<DocumentChunk> ragChunks,
     String? imageMarker,
     List<String> imagePaths = const [],
+    required int waitStartMs,
   }) async {
     final log = AppLogger.instance;
     final backend = ref.read(inferenceNotifierProvider).valueOrNull;
@@ -576,24 +673,27 @@ class ChatNotifier extends _$ChatNotifier {
         ref.read(conversationRepositoryProvider).getById(conversationId);
 
     final settings = ref.read(settingsNotifierProvider);
-    final embService = ref.read(embeddingServiceProvider).valueOrNull;
+    final embService = ref.read(embeddingServiceProvider.future);
     final chunkRepo = ref.read(documentChunkRepositoryProvider);
+    final loadedModel =
+        ref.read(inferenceNotifierProvider.notifier).loadedModel;
+    final ctx = backend.generationParams['contextSize'];
     final registry = buildDefaultToolRegistry(
       ToolRegistryDeps(
         conversationId: conversationId,
         messageRepo: ref.read(messageRepositoryProvider),
         documentRepo: ref.read(documentRepositoryProvider),
         chunkRepo: chunkRepo,
-        embedQuery: (q) async {
-          if (embService == null || !embService.isInitialized) {
-            throw StateError('embedding service unavailable');
-          }
-          return embService.embedQuery(q);
-        },
+        embedQuery: (q) async => (await embService).embedQuery(q),
         topK: settings.topK,
         chunkSize: settings.chunkSize,
         summary: summary,
         historyWindow: _maxHistoryMessages,
+        modelName: loadedModel?.name ?? 'unknown',
+        backendName: backend.runtimeType.toString(),
+        contextSize: ctx is int ? ctx : null,
+        agentCapable: isAgentCapableModel(loadedModel?.id),
+        ragEnabled: ragEnabled,
       ),
       enabledToolNames: settings.enabledToolNames,
     );
@@ -603,12 +703,11 @@ class ChatNotifier extends _$ChatNotifier {
 
     final captureIo = settings.modelIoLoggingEnabled;
     var agentIteration = 0;
+    int? answerTokens;
+    int? answerTtftMs;
+    int? answerDurationMs;
 
-    if (state.valueOrNull != null) {
-      state = AsyncData(
-        state.requireValue.copyWith(streamingText: 'Thinking…'),
-      );
-    }
+    _updateState((s) => s.copyWith(streamingText: 'Thinking…'));
 
     // One model call, streamed:
     Stream<String> generateStream(List<ChatTurn> turns) async* {
@@ -627,24 +726,31 @@ class ChatNotifier extends _$ChatNotifier {
       final startMs = DateTime.now().millisecondsSinceEpoch;
       final buffer = StringBuffer();
       var tokens = 0;
+      int? firstTokenMs;
       // Every agent iteration that carries an image re-runs vision encoding
       // (no KV-cache reuse across generate() calls — see the plain path's
       // generationTimeout comment), so it needs the same generous headroom.
       final iterationTimeout = imagePaths.isNotEmpty
           ? const Duration(seconds: 300)
           : const Duration(seconds: 120);
-      await for (final token in backend
-          .generate(
-            prompt,
-            stopSequences: template.stopSequences,
-            grammar: grammar,
-            imagePaths: imagePaths,
-          )
-          .timeout(iterationTimeout)) {
+      await for (final token in _generate(
+        backend,
+        prompt,
+        stopSequences: template.stopSequences,
+        grammar: grammar,
+        imagePaths: imagePaths,
+      ).timeout(iterationTimeout)) {
+        if (tokens == 0) {
+          firstTokenMs = DateTime.now().millisecondsSinceEpoch - startMs;
+        }
         buffer.write(token);
         tokens++;
         yield token;
       }
+      answerTokens = tokens;
+      answerTtftMs = firstTokenMs;
+      final totalDurationMs = DateTime.now().millisecondsSinceEpoch - startMs;
+      answerDurationMs = totalDurationMs;
       if (captureIo) {
         ModelIoLogger.instance.record(ModelIoTrace(
           timestampMs: startMs,
@@ -657,10 +763,9 @@ class ChatNotifier extends _$ChatNotifier {
           ragChunks: ragChunkTexts,
           outputText: buffer.toString(),
           tokenCount: tokens,
-          timeToFirstTokenMs: null,
-          totalDurationMs: DateTime.now().millisecondsSinceEpoch - startMs,
-          outcome:
-              _stopRequested ? TraceOutcome.stopped : TraceOutcome.done,
+          timeToFirstTokenMs: firstTokenMs,
+          totalDurationMs: totalDurationMs,
+          outcome: _stopRequested ? TraceOutcome.stopped : TraceOutcome.done,
           agentIteration: iteration,
         ));
       }
@@ -673,19 +778,12 @@ class ChatNotifier extends _$ChatNotifier {
       registry: registry,
       isCancelled: () => _stopRequested,
       onToolCall: (toolName) {
-        if (state.valueOrNull != null) {
-          state = AsyncData(
-            state.requireValue.copyWith(streamingText: 'Using $toolName…'),
-          );
-        }
+        _updateState((s) => s.copyWith(streamingText: 'Using $toolName…'));
       },
       onAnswerToken: (token) {
         answerBuffer.write(token);
-        if (state.valueOrNull != null) {
-          state = AsyncData(
-            state.requireValue.copyWith(streamingText: answerBuffer.toString()),
-          );
-        }
+        _updateState(
+            (s) => s.copyWith(streamingText: answerBuffer.toString()));
       },
       onToolResult: (toolName, observation, iteration) {
         if (!captureIo) return;
@@ -702,8 +800,7 @@ class ChatNotifier extends _$ChatNotifier {
           tokenCount: 0,
           timeToFirstTokenMs: null,
           totalDurationMs: 0,
-          outcome:
-              _stopRequested ? TraceOutcome.stopped : TraceOutcome.done,
+          outcome: _stopRequested ? TraceOutcome.stopped : TraceOutcome.done,
           agentIteration: iteration,
           toolName: toolName,
           toolResult: observation,
@@ -716,11 +813,7 @@ class ChatNotifier extends _$ChatNotifier {
           await loop.run(_historyTurns(history, imageMarker: imageMarker));
 
       if (result.stopped && result.answer.isEmpty) {
-        if (state.valueOrNull != null) {
-          state = AsyncData(
-            state.requireValue.copyWith(clearStreaming: true),
-          );
-        }
+        _updateState((s) => s.copyWith(clearStreaming: true));
         log.info(_logTag,
             'agent stopped: ${result.steps.length} tool step(s), no partial answer');
         return;
@@ -733,9 +826,14 @@ class ChatNotifier extends _$ChatNotifier {
         role: MessageRole.assistant,
         content: result.answer,
         createdAtMs: assistantMs,
+        tokenCount: result.hitIterationCap ? null : answerTokens,
+        timeToFirstTokenMs: result.hitIterationCap ? null : answerTtftMs,
+        totalDurationMs: result.hitIterationCap ? null : answerDurationMs,
+        replyWaitMs: assistantMs - waitStartMs,
       );
       ref.read(messageRepositoryProvider).save(assistantMsg);
-      final conv = ref.read(conversationRepositoryProvider).getById(conversationId);
+      final conv =
+          ref.read(conversationRepositoryProvider).getById(conversationId);
       if (conv != null) {
         ref
             .read(conversationRepositoryProvider)
@@ -755,7 +853,7 @@ class ChatNotifier extends _$ChatNotifier {
       // See the plain path's onError: a client-side timeout doesn't stop
       // native generation on its own.
       if (e is TimeoutException) backend.stop();
-      state = AsyncError(e, st);
+      state = AsyncData(failedGenerationState(state.requireValue, e));
     }
   }
 
@@ -767,13 +865,9 @@ class ChatNotifier extends _$ChatNotifier {
   ) async {
     if (!ragEnabled) return const [];
     final log = AppLogger.instance;
-    final embService = ref.read(embeddingServiceProvider).valueOrNull;
-    if (embService == null || !embService.isInitialized) {
-      log.debug(_logTag, 'RAG: embedding service unavailable, skipping');
-      return const [];
-    }
     try {
       log.debug(_logTag, 'RAG: embedding query');
+      final embService = await ref.read(embeddingServiceProvider.future);
       final queryVec = await embService.embedQuery(query);
       final topK = ref.read(settingsNotifierProvider).topK;
       final chunks = ref
