@@ -42,10 +42,10 @@ The agent harness keeps this exact shape for the common case but wraps step 4 in
 | --- | --- | --- |
 | 0 (today) | Single-turn `send()` | `chat_notifier.dart:60` |
 | 1 | Replace `_buildPrompt()` naive format with a per-model `ChatTemplate` | promote `lib/core/engine/chat_template.dart` |
-| 2 | Add `stopSequences` to backend `generate()` so turns end cleanly | `LlamaCppBackend.generate` (`lib/core/engine/llama_cpp_backend.dart:50`) |
-| 3 | Introduce `Tool` interface + `ToolRegistry` (no loop yet) | new `lib/core/agent/` |
+| 2 | Add `stopSequences` to backend `generate()` so turns end cleanly | **Shipped** — `LlamaCppBackend.generate` (`lib/core/engine/llama_cpp_backend.dart:83`) |
+| 3 | Introduce `Tool` interface + `ToolRegistry` (no loop yet) | new `lib/core/agent/` / `lib/features/agent/` |
 | 4 | Wrap generation in `AgentLoop` (generate → detect → execute → repeat) | new `AgentNotifier` alongside `ChatNotifier` |
-| 5 | Add GBNF-constrained tool-call decoding for small models | requires plugin surface in `flutter_llama` |
+| 5 | Add GBNF-constrained tool-call decoding for small models | **Plugin surface shipped** (`grammar` on `GenerationParams`); AgentLoop integration still future |
 | 6 | Rolling summary for long conversations | extends context manager |
 
 The agent loop is **opt-in per conversation** (see [§5](#5-model-size-reality)); a 270M model continues to run the plain `send()` path.
@@ -58,7 +58,7 @@ The agent loop is **opt-in per conversation** (see [§5](#5-model-size-reality))
 
 The current `_buildPrompt()` (`chat_notifier.dart:249`) emits a generic `Human:/Assistant:` transcript. Instruction-tuned models are trained against a specific turn syntax and only behave reliably when fed that exact format. The spike at `lib/core/engine/chat_template.dart` already demonstrates the target: `ChatTemplate.forModelId()` (`chat_template.dart:25`) selects a `ChatTemplateKind` (gemma / phi3 / llama3 / generic) and `format()` (`chat_template.dart:41`) renders the model-specific control tokens — e.g. Gemma's `<start_of_turn>model` (`chat_template.dart:66`), Phi-3's `<|assistant|>` (`chat_template.dart:81`), Llama-3's `<|start_header_id|>` (`chat_template.dart:97`).
 
-Critically, each kind also declares its **stop sequences** (`chat_template.dart:34`): `<end_of_turn>`, `<|end|>`, `<|eot_id|>`. These map directly onto `GenerationParams.stopSequences` (`local_packages/flutter_llama/lib/src/models/generation_params.dart:22`), which the current `LlamaCppBackend.generate()` does not yet pass (`lib/core/engine/llama_cpp_backend.dart:50-58`).
+Critically, each kind also declares its **stop sequences** (`chat_template.dart:34`): `<end_of_turn>`, `<|end|>`, `<|eot_id|>`. These map directly onto `GenerationParams.stopSequences` (`local_packages/flutter_llama/lib/src/models/generation_params.dart:22`), which `LlamaCppBackend.generate()` now passes through (`lib/core/engine/llama_cpp_backend.dart:83-105`).
 
 **Target shape.** The template layer becomes the single place that turns `(history, systemPrompt, ragChunks, toolDefinitions)` into a prompt string plus a stop-sequence list. The catalog models it must support (`lib/features/models/data/model_catalog.dart:5`) are Gemma 3 270M, Phi-3 Mini, and Llama 3.2 3B — exactly the three non-generic kinds in the spike.
 
@@ -106,10 +106,10 @@ This lives in a new `AgentNotifier` (parallel to `ChatNotifier`) so the simple p
 The loop must reliably tell "tool call" apart from "final answer." Two layers, weakest-to-strongest:
 
 1. **Convention + parsing.** The model is instructed to emit a tool call as a fenced JSON object, e.g. `{"tool":"document_search","args":{"query":"..."}}`. `parseToolCall()` attempts a JSON decode of the first balanced object; anything else is treated as a final answer. Cheap, but small models emit malformed JSON often.
-2. **Stop sequences.** Using the template's stop sequences (`chat_template.dart:34`) plus a sentinel before the JSON keeps the model from rambling past the call. Requires threading `stopSequences` into `GenerationParams` (`generation_params.dart:22`) — supported by the plugin's Dart model but **not yet wired** in `LlamaCppBackend.generate()` (`llama_cpp_backend.dart:50`).
-3. **GBNF grammars (the reliability lever).** llama.cpp supports GBNF grammars for constrained decoding — the sampler can only emit tokens that keep the output on a valid JSON-schema-shaped grammar, making malformed tool JSON *structurally impossible*. This is the single biggest reliability win for small models. **It is not yet exposed by `flutter_llama`:** the native generate loop currently stops only on EOS or `maxTokens`, and there is no `grammar` field on `GenerationParams` (`generation_params.dart:24-32`). Exposing a `grammar` parameter through the method channel (`local_packages/flutter_llama/lib/src/flutter_llama.dart:117`) is the enabling work for robust tool use on the 270M/3B tier.
+2. **Stop sequences.** Using the template's stop sequences (`chat_template.dart:34`) plus a sentinel before the JSON keeps the model from rambling past the call. `stopSequences` is threaded into `GenerationParams` and passed by `LlamaCppBackend.generate()` (`llama_cpp_backend.dart:83-105`).
+3. **GBNF grammars (the reliability lever).** llama.cpp supports GBNF grammars for constrained decoding — the sampler can only emit tokens that keep the output on a valid JSON-schema-shaped grammar, making malformed tool JSON *structurally impossible*. This is the single biggest reliability win for small models. The `grammar` parameter is exposed on `GenerationParams` and accepted by `LlamaCppBackend.generate()` (`llama_cpp_backend.dart:84-106`). Remaining work is wiring a tool-call schema grammar through the AgentLoop for the 270M/3B tier.
 
-The MediaPipe backend (`lib/core/engine/mediapipe_backend.dart`) has no grammar support, so constrained decoding is a llama.cpp-only capability; `.task` models rely on convention+parsing only.
+Constrained decoding is a llama.cpp / GGUF-only capability.
 
 ### 2.5 Context & Memory Management
 
@@ -125,7 +125,7 @@ The agent loop adds pressure: each iteration appends a tool call + result, so a 
 
 Streaming is `Stream<String>` end-to-end: `InferenceBackend.generate()` returns it (`lib/core/engine/inference_backend.dart:10`), `ChatNotifier` listens and pushes each token into UI state (`chat_notifier.dart:189-203`), with a 60-second per-token timeout (`chat_notifier.dart:191`) and `_tokenSub` cancellation on dispose (`chat_notifier.dart:51`).
 
-**Current limitation — Stop cannot interrupt llama.cpp generation.** The Dart side cancels its subscription, but the native llama.cpp loop does not stop on cancel: `nativeGenerateStreamInit` (the native counterpart behind `generateStream`, `local_packages/flutter_llama/lib/src/flutter_llama.dart:117`) **pre-generates all tokens** before/while streaming them over the event channel. There is a `stopGeneration()` method (`flutter_llama.dart:213`), but because generation is front-loaded, hitting Stop only stops *delivery*, not *compute* — the model keeps running to `maxTokens` or EOS. The MediaPipe backend does honor `stopGeneration()` cooperatively (`lib/core/engine/mediapipe_backend.dart:55`).
+**Current limitation — Stop cannot interrupt llama.cpp generation.** The Dart side cancels its subscription, but the native llama.cpp loop does not stop on cancel: `nativeGenerateStreamInit` (the native counterpart behind `generateStream`, `local_packages/flutter_llama/lib/src/flutter_llama.dart:117`) **pre-generates all tokens** before/while streaming them over the event channel. There is a `stopGeneration()` method (`flutter_llama.dart:213`), but because generation is front-loaded, hitting Stop only stops *delivery*, not *compute* — the model keeps running to `maxTokens` or EOS.
 
 For the agent loop this matters more than for single-turn chat: a runaway loop wastes compute per iteration. Target fix: a truly cooperative native stop flag checked inside the token loop, so both Stop and the iteration cap can abort generation promptly. Until then, the iteration cap is the primary guard.
 
@@ -236,8 +236,7 @@ graph TD
         TPL["ChatTemplate\n(chat_template.dart)"]
         BSEL["backendForModel()\n(backend_selector.dart)"]
         IBE["InferenceBackend\n(generate -> Stream<String>)"]
-        LLAMA["LlamaCppBackend\n(.gguf, GBNF target)"]
-        MEDI["MediaPipeBackend\n(.task)"]
+        LLAMA["LlamaCppBackend\n(.gguf, stopSequences + grammar)"]
     end
 
     subgraph Tools
@@ -259,7 +258,7 @@ graph TD
     REG --> T_RAG & T_CALC & T_TIME & T_MEM
     LOOP --> IBE
     BSEL --> IBE
-    IBE --> LLAMA & MEDI
+    IBE --> LLAMA
     LOOP --> IOLOG
     LOOP --> APPLOG
 ```
@@ -273,6 +272,7 @@ Tool use and multi-step loops are not free: every iteration is a full generation
 | Model | Size | Agent role |
 | --- | --- | --- |
 | Gemma 3 270M IT (`model_catalog.dart:8`) | ~265 MB | **Plain chat only.** Too small to reliably emit valid tool JSON or reason over observations. Stays on the single-turn `send()` path. |
+| LFM3 1.7B | ~1.05 GB | **Plain text chat only.** Thinking off and agent tools disabled in the catalog. |
 | Phi-3 Mini 4K (`model_catalog.dart:17`) | ~2.4 GB | Capable of simple tool calls with GBNF constraints; treat as opt-in/experimental. |
 | Llama 3.2 3B (`model_catalog.dart:26`) | ~2.0 GB | **Primary agent target.** Tools, loops, and constrained decoding aim here. |
 
