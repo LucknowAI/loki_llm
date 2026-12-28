@@ -301,8 +301,9 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   }
 
   Future<void> _editSystemPrompt() async {
-    final conversation =
-        ref.read(conversationRepositoryProvider).getById(widget.conversationId);
+    final conversation = ref
+        .read(conversationListNotifierProvider.notifier)
+        .findConversation(widget.conversationId);
     if (conversation == null) return;
 
     final controller = TextEditingController(text: conversation.systemPrompt);
@@ -574,11 +575,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final chatAsync = ref.watch(chatProvider);
     final backendAsync = ref.watch(inferenceNotifierProvider);
     final repository = ref.watch(conversationRepositoryProvider);
+    final draft = ref.watch(chatDraftProvider);
     final conversations = ref.watch(conversationListNotifierProvider);
     final conversation = conversations.valueOrNull
             ?.where((item) => item.id == widget.conversationId)
             .firstOrNull ??
-        repository.getById(widget.conversationId);
+        (draft?.id == widget.conversationId
+            ? draft
+            : repository.getById(widget.conversationId));
     final canNavigate = GoRouter.maybeOf(context) != null;
     if (conversation == null) {
       return Scaffold(
@@ -1333,9 +1337,11 @@ class _AttachSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final conversations = ref.watch(conversationListNotifierProvider);
+    final draft = ref.watch(chatDraftProvider);
     final conversation = conversations.valueOrNull
-        ?.where((item) => item.id == conversationId)
-        .firstOrNull;
+            ?.where((item) => item.id == conversationId)
+            .firstOrNull ??
+        (draft?.id == conversationId ? draft : null);
     final rag = conversation?.ragEnabled ?? false;
     final tools = conversation?.toolsEnabled ?? false;
     final actions = ref.read(conversationListNotifierProvider.notifier);

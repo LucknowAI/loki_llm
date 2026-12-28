@@ -253,7 +253,9 @@ class ChatNotifier extends _$ChatNotifier {
       // answered, so the list can show its name instead of "No model".
       final loadedModel =
           ref.read(inferenceNotifierProvider.notifier).loadedModel;
-      final conversation = convRepo.getById(conversationId);
+      final draft = ref.read(chatDraftProvider);
+      final isDraft = draft?.id == conversationId;
+      final conversation = isDraft ? draft : convRepo.getById(conversationId);
       if (conversation != null) {
         final loadedId = loadedModel?.id ?? '';
         final nextTitle = isPlaceholderChatTitle(conversation.title)
@@ -261,13 +263,15 @@ class ChatNotifier extends _$ChatNotifier {
             : conversation.title;
         final nextModelId =
             loadedId.isNotEmpty ? loadedId : conversation.modelId;
-        if (nextTitle != conversation.title ||
+        if (isDraft ||
+            nextTitle != conversation.title ||
             nextModelId != conversation.modelId) {
           convRepo.save(conversation.copyWith(
             title: nextTitle,
             modelId: nextModelId,
             updatedAtMs: now,
           ));
+          if (isDraft) ref.read(chatDraftProvider.notifier).state = null;
           ref.invalidate(conversationListNotifierProvider);
         }
       }

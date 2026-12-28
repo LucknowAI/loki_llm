@@ -7,7 +7,7 @@ part of 'conversation_list_notifier.dart';
 // **************************************************************************
 
 String _$conversationListNotifierHash() =>
-    r'5ed0a692d10a1958a46ca19c630a42675b5a7589';
+    r'c12ee30fb8991bec73bb5b2effe8aef0e6e95ccb';
 
 /// See also [ConversationListNotifier].
 @ProviderFor(ConversationListNotifier)
