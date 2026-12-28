@@ -65,7 +65,8 @@ void main() {
           ?.modelId;
     }
 
-    testWidgets('a new chat stores the loaded model id', (tester) async {
+    testWidgets('New chat keeps the loaded model on an unsaved draft',
+        (tester) async {
       final container = await openContainer(
         backend: _ReadyBackend(),
         loaded: _phi3,
@@ -92,8 +93,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final stored = container.read(conversationRepositoryProvider).getAll();
-      expect(stored, hasLength(1));
-      expect(stored.single.modelId, _phi3.id);
+      expect(stored, isEmpty);
+      expect(container.read(chatDraftProvider)?.modelId, _phi3.id);
     });
 
     testWidgets('the ready model hero opens a chat attributed to that model',
@@ -119,7 +120,33 @@ void main() {
 
       expect(find.text('Chat opened'), findsOneWidget);
       final chats = container.read(conversationRepositoryProvider).getAll();
-      expect(chats.single.modelId, _phi3.id);
+      expect(chats, isEmpty);
+      expect(container.read(chatDraftProvider)?.modelId, _phi3.id);
+    });
+
+    test('reopening a draft keeps its settings without saving an empty chat',
+        () async {
+      final container = await openContainer();
+      final actions = container.read(conversationListNotifierProvider.notifier);
+      final id = actions.createConversation();
+      actions.updateSystemPrompt(id, 'Be concise');
+      actions.toggleRagEnabled(id);
+      expect(actions.createConversation(modelId: _phi3.id), id);
+      final draft = container.read(chatDraftProvider)!;
+      expect(draft.systemPrompt, 'Be concise');
+      expect(draft.ragEnabled, isTrue);
+      expect(draft.modelId, _phi3.id);
+      expect(await container.read(conversationListNotifierProvider.future),
+          isEmpty);
+
+      final sub = container.listen(chatNotifierProvider(id), (_, __) {});
+      addTearDown(sub.close);
+      await container.read(chatNotifierProvider(id).future);
+      await expectLater(
+          container.read(chatNotifierProvider(id).notifier).send('hi'),
+          throwsStateError);
+      expect(container.read(conversationRepositoryProvider).getAll(), isEmpty);
+      expect(container.read(chatDraftProvider)?.id, id);
     });
 
     testWidgets('Stop before the first token keeps the saved user turn',
@@ -182,6 +209,10 @@ void main() {
       }
 
       await send('first');
+      final stored = container.read(conversationRepositoryProvider).getAll();
+      expect(stored.single.id, id);
+      expect(stored.single.title, 'first');
+      expect(container.read(chatDraftProvider), isNull);
       // The reply ends before the next frame, so the Stop button on screen is
       // stale when it is tapped and the notifier's stop() does nothing.
       await tester.runAsync(() async {
