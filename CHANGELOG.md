@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- New chat and Start a chat now reopen one unsaved draft. It joins the chat list when you send your first message ([#126](https://github.com/LucknowAI/loki_llm/issues/126)).
+
 ## [1.3.0] — 2026-12-15
 
 ### Added
