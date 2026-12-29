@@ -149,6 +149,31 @@ void main() {
       expect(container.read(chatDraftProvider)?.id, id);
     });
 
+    test('the first send saves the draft system prompt and Documents setting',
+        () async {
+      final container =
+          await openContainer(backend: _HoldBackend(), loaded: _phi3);
+      final actions = container.read(conversationListNotifierProvider.notifier);
+      final id = actions.createConversation();
+      actions.updateSystemPrompt(id, 'Be concise');
+      actions.toggleRagEnabled(id);
+
+      final sub = container.listen(chatNotifierProvider(id), (_, __) {});
+      addTearDown(sub.close);
+      await container.read(chatNotifierProvider(id).future);
+      final notifier = container.read(chatNotifierProvider(id).notifier);
+      await notifier.send('hi');
+      await notifier.stop();
+      await _idleChat(container, id);
+
+      final saved =
+          container.read(conversationRepositoryProvider).getAll().single;
+      expect(saved.id, id);
+      expect(saved.systemPrompt, 'Be concise');
+      expect(saved.ragEnabled, isTrue);
+      expect(container.read(chatDraftProvider), isNull);
+    });
+
     testWidgets('Stop before the first token keeps the saved user turn',
         (tester) async {
       final container =
